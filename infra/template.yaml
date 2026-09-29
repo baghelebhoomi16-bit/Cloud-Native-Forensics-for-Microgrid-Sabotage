@@ -1,0 +1,114 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Cloud-Native Forensics for Microgrid Sabotage
+  Serverless ingestion, ML attribution, and WORM Merkle evidence preservation.
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 512
+    Runtime: python3.11
+    Environment:
+      Variables:
+        TELEMETRY_TABLE: !Ref TelemetryTable
+        EVIDENCE_BUCKET: !Ref EvidenceVaultBucket
+        EVENT_BUS_NAME: !Ref MicrogridEventBus
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # 1. DynamoDB Telemetry Store
+  # ---------------------------------------------------------------------------
+  TelemetryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: microgrid-telemetry-events
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: node_id
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: N
+      KeySchema:
+        - AttributeName: node_id
+          KeyType: HASH
+        - AttributeName: timestamp
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  # ---------------------------------------------------------------------------
+  # 2. Immutable S3 Evidence Vault with Object Lock
+  # ---------------------------------------------------------------------------
+  EvidenceVaultBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: microgrid-forensics-evidence-vault
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockRule:
+          DefaultRetention:
+            Mode: COMPLIANCE
+            Days: 365
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  # ---------------------------------------------------------------------------
+  # 3. AWS EventBridge Bus
+  # ---------------------------------------------------------------------------
+  MicrogridEventBus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: MicrogridForensicsEventBus
+
+  # ---------------------------------------------------------------------------
+  # 4. Ingestion Lambda Function
+  # ---------------------------------------------------------------------------
+  IngestionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: microgrid-telemetry-ingestion
+      CodeUri: ../
+      Handler: ingestion.api.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TelemetryTable
+        - EventBridgePutEventsPolicy:
+            EventBusName: !Ref MicrogridEventBus
+      Events:
+        ApiEvent:
+          Type: HttpApi
+          Properties:
+            Path: /api/v1/telemetry
+            Method: post
+
+  # ---------------------------------------------------------------------------
+  # 5. Forensics Merkle Sealer Lambda Function
+  # ---------------------------------------------------------------------------
+  ForensicsSealerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: microgrid-forensics-sealer
+      CodeUri: ../
+      Handler: forensics.evidence_chain.lambda_handler
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref EvidenceVaultBucket
+        - DynamoDBReadPolicy:
+            TableName: !Ref TelemetryTable
+
+Outputs:
+  ApiEndpoint:
+    Description: HTTP API Ingestion Gateway URL
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  EvidenceBucketArn:
+    Description: S3 Evidence Vault Bucket ARN
+    Value: !GetAtt EvidenceVaultBucket.Arn
+  TelemetryTableArn:
+    Description: DynamoDB Telemetry Table ARN
+    Value: !GetAtt TelemetryTable.Arn
