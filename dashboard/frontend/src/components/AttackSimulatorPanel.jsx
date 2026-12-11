@@ -1,134 +1,357 @@
 import React, { useState } from 'react';
-import { Flame, ShieldOff, Play, RefreshCw, AlertOctagon, Zap } from 'lucide-react';
+import { Flame, ShieldOff, Play, AlertOctagon } from 'lucide-react';
 
-export default function AttackSimulatorPanel({ onStep, onInject, onClear, isAutoSim, onToggleAutoSim }) {
+const ATTACK_VECTORS = [
+  {
+    id: 'CONSTANT_BIAS',
+    label: 'Constant Voltage Bias',
+    defaultMag: 0.025,
+    description:
+      'Injects a subtle +0.025 pu spatial voltage bias on a single bus while staying inside ANSI Range A (0.95–1.05 pu), testing multivariate spatial anomaly detection.',
+  },
+  {
+    id: 'RAMP_SUBTHRESHOLD',
+    label: 'Sub-Threshold Voltage Ramp',
+    defaultMag: 0.015,
+    description:
+      'Applies a creeping voltage drift (+0.0015 pu/step) that evades instantaneous point thresholds while skewing downstream voltage regulation.',
+  },
+  {
+    id: 'POWER_SCALING',
+    label: 'Inverter Power Scaling (P/Q)',
+    defaultMag: 1.35,
+    description:
+      'Scales active power output up and compresses reactive power, spoofing smart inverter dispatch.',
+  },
+  {
+    id: 'EPHEMERAL_PULSE',
+    label: 'Ephemeral Transient Pulse',
+    defaultMag: 0.08,
+    description:
+      'Generates a transient 2–3 step high-frequency pulse burst that vanishes between traditional SCADA snapshot intervals.',
+  },
+  {
+    id: 'OUT_OF_BAND',
+    label: 'Out-of-Band Severe Trip',
+    defaultMag: 0.15,
+    description:
+      'Injects severe voltage (<0.88 pu) or frequency (>60.8 Hz) excursions to trigger deterministic fast-path physical rules.',
+  },
+];
+
+const QUICK_NODES = [
+  { id: 'node_2', label: 'Node 2 · PV' },
+  { id: 'node_3', label: 'Node 3 · PV' },
+  { id: 'node_4', label: 'Node 4 · BESS' },
+  { id: 'node_6', label: 'Node 6 · PV' },
+  { id: 'node_8', label: 'Node 8 · PV' },
+];
+
+export default function AttackSimulatorPanel({ onStep, onInject, onClear }) {
   const [attackType, setAttackType] = useState('CONSTANT_BIAS');
   const [targetNode, setTargetNode] = useState('node_3');
   const [magnitude, setMagnitude] = useState(0.025);
   const [duration, setDuration] = useState(30);
   const [lastInjected, setLastInjected] = useState(null);
 
+  const selectedVector = ATTACK_VECTORS.find((v) => v.id === attackType) || ATTACK_VECTORS[0];
+
+  const handleVectorChange = (nextId) => {
+    setAttackType(nextId);
+    const vec = ATTACK_VECTORS.find((v) => v.id === nextId);
+    if (vec) setMagnitude(vec.defaultMag);
+  };
+
   const handleInject = async () => {
     const res = await onInject({
       attack_type: attackType,
       target_node: targetNode,
       magnitude: parseFloat(magnitude),
-      duration_steps: parseInt(duration)
+      duration_steps: parseInt(duration, 10),
     });
-    setLastInjected(res);
-  };
-
-  const attackDescriptions = {
-    'CONSTANT_BIAS': 'Subtle +0.025 pu spatial voltage bias on single bus. Tested in Phase 0 holdout. Stays inside ANSI Range A (0.95–1.05 pu), forcing multivariate spatial anomaly detection.',
-    'RAMP_SUBTHRESHOLD': 'Creeping voltage drift (+0.0015 pu/step) that evades instantaneous point thresholds but skews downstream voltage regulation.',
-    'POWER_SCALING': 'Scales active power up by factor and compresses reactive power, spoofing inverter dispatch.',
-    'EPHEMERAL_PULSE': 'Transient 2-3 step high-frequency pulse burst that vanishes before traditional snapshot intervals.',
-    'OUT_OF_BAND': 'Severe voltage (<0.88 pu) or frequency (>60.8 Hz) injection designed to trigger deterministic fast-path physical rules.'
+    if (res) setLastInjected(res);
   };
 
   return (
-    <div className="glass-panel p-5">
-      <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
+    <section className="editorial-card" style={{ padding: 'clamp(1.25rem, 2.5vw, 2rem)' }}>
+      <div className="section-header">
         <div>
-          <h3 className="font-semibold text-sm text-slate-100 flex items-center gap-2">
-            <Flame className="w-4 h-4 text-red-400" />
-            FDIA & Ephemeral Sabotage Injection Studio
-          </h3>
-          <p className="text-xs text-slate-400">Trigger defensible microgrid sabotage vectors and observe real-time attribution</p>
+          <span className="section-kicker">Adversarial Testing</span>
+          <h2 className="font-display" style={{ fontSize: '1.45rem' }}>
+            FDIA &amp; Ephemeral Sabotage Injection Studio
+          </h2>
         </div>
-        
-        {/* Step Controls */}
-        <div className="flex items-center gap-2">
-          <button onClick={onStep} className="btn btn-ghost py-1 px-3 text-xs">
-            <Play className="w-3.5 h-3.5 text-cyan-400" />
-            Step 1 Frame
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+          <button type="button" onClick={onStep} className="btn btn-sm btn-forest">
+            <Play size={14} aria-hidden="true" />
+            <span>Step 1 Frame</span>
           </button>
-          <button onClick={onClear} className="btn btn-ghost py-1 px-3 text-xs text-amber-300">
-            <ShieldOff className="w-3.5 h-3.5" />
-            Clear Attacks
+          <button type="button" onClick={onClear} className="btn btn-sm btn-charcoal">
+            <ShieldOff size={14} aria-hidden="true" />
+            <span>Clear Attacks</span>
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        
-        {/* Configuration Column */}
-        <div className="space-y-4">
+      {/* 3-Step Spatial Flow */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))',
+          gap: '1.5rem',
+          alignItems: 'stretch',
+        }}
+      >
+        {/* STEP 1: Select Target Bus / Sensor */}
+        <div
+          style={{
+            backgroundColor: 'var(--paper-base)',
+            border: '1px solid var(--rule-hairline)',
+            borderRadius: 'var(--radius-sm)',
+            padding: '1.35rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1.1rem',
+          }}
+        >
+          <div style={{ borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '0.65rem' }}>
+            <span className="section-kicker">Step 01</span>
+            <h3 className="font-display" style={{ fontSize: '1.15rem' }}>
+              Select Target Bus / Sensor
+            </h3>
+          </div>
+
           <div>
-            <label className="text-xs font-semibold text-slate-300 block mb-1.5">Select Sabotage Vector:</label>
-            <select
-              value={attackType}
-              onChange={(e) => setAttackType(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 text-xs rounded-lg p-2.5 text-slate-200 focus:outline-none focus:border-red-500 font-mono"
+            <span style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--charcoal-700)', marginBottom: '0.5rem' }}>
+              Key DER Quick-Select
+            </span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+              {QUICK_NODES.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => setTargetNode(n.id)}
+                  className={`btn btn-sm ${targetNode === n.id ? 'btn-crimson is-active' : 'btn-charcoal'}`}
+                >
+                  {n.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="target-node-select"
+              style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--charcoal-700)', marginBottom: '0.45rem' }}
             >
-              <option value="CONSTANT_BIAS">Subtle Constant Voltage Bias (+0.025 pu)</option>
-              <option value="RAMP_SUBTHRESHOLD">Sub-Threshold Creeping Voltage Ramp</option>
-              <option value="POWER_SCALING">Smart Inverter Power Scaling (P/Q Spoofing)</option>
-              <option value="EPHEMERAL_PULSE">Ephemeral Transient Pulse Burst</option>
-              <option value="OUT_OF_BAND">Out-of-Band Severe Trip (ANSI/IEEE)</option>
+              All 14 IEEE Microgrid Buses
+            </label>
+            <select
+              id="target-node-select"
+              value={targetNode}
+              onChange={(e) => setTargetNode(e.target.value)}
+              className="editorial-select font-mono"
+            >
+              {[...Array(14)].map((_, i) => (
+                <option key={i} value={`node_${i + 1}`}>
+                  Node {i + 1} (Bus {i + 1}) {i === 1 || i === 2 || i === 5 || i === 7 ? '· PV' : i === 3 ? '· BESS' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* STEP 2: Configure Attack Vector & Parameters */}
+        <div
+          style={{
+            backgroundColor: 'var(--paper-base)',
+            border: '1px solid var(--rule-hairline)',
+            borderRadius: 'var(--radius-sm)',
+            padding: '1.35rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1.15rem',
+          }}
+        >
+          <div style={{ borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '0.65rem' }}>
+            <span className="section-kicker">Step 02</span>
+            <h3 className="font-display" style={{ fontSize: '1.15rem' }}>
+              Configure Vector &amp; Parameters
+            </h3>
+          </div>
+
+          <div>
+            <label
+              htmlFor="attack-type-select"
+              style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--charcoal-700)', marginBottom: '0.45rem' }}
+            >
+              Sabotage Vector
+            </label>
+            <select
+              id="attack-type-select"
+              value={attackType}
+              onChange={(e) => handleVectorChange(e.target.value)}
+              className="editorial-select font-mono"
+            >
+              {ATTACK_VECTORS.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1.5">Target Bus Node:</label>
-              <select
-                value={targetNode}
-                onChange={(e) => setTargetNode(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 text-xs rounded-lg p-2.5 text-slate-200 focus:outline-none focus:border-red-500 font-mono"
-              >
-                {[...Array(14)].map((_, i) => (
-                  <option key={i} value={`node_${i + 1}`}>
-                    Node {i + 1} (Bus {i + 1}) {i === 1 || i === 2 || i === 5 || i === 7 ? '- PV' : i === 3 ? '- BESS' : ''}
-                  </option>
-                ))}
-              </select>
+          {/* Magnitude Slider + Input */}
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+              <label htmlFor="magnitude-input" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--charcoal-700)' }}>
+                Perturbation Magnitude
+              </label>
+              <span className="font-mono tabular-nums" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--crimson)' }}>
+                {magnitude}
+              </span>
             </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1.5">Duration (Steps):</label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px', gap: '0.75rem', alignItems: 'center' }}>
               <input
+                type="range"
+                min="0.005"
+                max="1.5"
+                step="0.005"
+                value={magnitude}
+                onChange={(e) => setMagnitude(e.target.value)}
+                aria-label="Perturbation magnitude slider"
+                className="editorial-range"
+              />
+              <input
+                id="magnitude-input"
                 type="number"
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 text-xs rounded-lg p-2 text-slate-200 focus:outline-none focus:border-red-500 font-mono"
-                min="5"
-                max="200"
+                step="0.005"
+                value={magnitude}
+                onChange={(e) => setMagnitude(e.target.value)}
+                className="editorial-input font-mono tabular-nums"
+                style={{ minHeight: '36px' }}
               />
             </div>
           </div>
 
-          <button
-            onClick={handleInject}
-            className="w-full btn btn-danger py-2 text-xs font-semibold"
-          >
-            <Flame className="w-4 h-4" />
-            Inject Sabotage Into Telemetry Stream
-          </button>
+          {/* Duration Slider + Input */}
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+              <label htmlFor="duration-input" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--charcoal-700)' }}>
+                Duration (Simulation Steps)
+              </label>
+              <span className="font-mono tabular-nums" style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--charcoal-950)' }}>
+                {duration} steps
+              </span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px', gap: '0.75rem', alignItems: 'center' }}>
+              <input
+                type="range"
+                min="5"
+                max="200"
+                step="5"
+                value={duration}
+                onChange={(e) => setDuration(e.target.value)}
+                aria-label="Duration steps slider"
+                className="editorial-range"
+              />
+              <input
+                id="duration-input"
+                type="number"
+                min="5"
+                max="200"
+                value={duration}
+                onChange={(e) => setDuration(e.target.value)}
+                className="editorial-input font-mono tabular-nums"
+                style={{ minHeight: '36px' }}
+              />
+            </div>
+          </div>
         </div>
 
-        {/* Attack Description & Status Column */}
-        <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
-          <div>
-            <span className="text-xs font-semibold text-cyan-400 block mb-1">Vector Characteristics:</span>
-            <p className="text-xs text-slate-300 leading-relaxed mb-3">
-              {attackDescriptions[attackType]}
+        {/* STEP 3: Preview & Inject */}
+        <div
+          style={{
+            backgroundColor: 'var(--paper-base)',
+            border: '1px solid var(--rule-hairline)',
+            borderRadius: 'var(--radius-sm)',
+            padding: '1.35rem',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: '1.15rem',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div style={{ borderBottom: '1px solid var(--rule-hairline)', paddingBottom: '0.65rem' }}>
+              <span className="section-kicker">Step 03</span>
+              <h3 className="font-display" style={{ fontSize: '1.15rem' }}>
+                Preview &amp; Inject
+              </h3>
+            </div>
+
+            <p style={{ fontSize: '0.86rem', color: 'var(--charcoal-700)', lineHeight: 1.6 }}>
+              {selectedVector.description}
             </p>
+
+            <div
+              className="font-mono tabular-nums"
+              style={{
+                padding: '0.75rem 0.9rem',
+                backgroundColor: 'var(--paper-card)',
+                border: '1px solid var(--rule-hairline)',
+                borderRadius: 'var(--radius-xs)',
+                fontSize: '0.75rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.25rem',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--charcoal-500)' }}>Target:</span>
+                <strong>{targetNode}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--charcoal-500)' }}>Vector:</span>
+                <strong>{attackType}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--charcoal-500)' }}>Window:</span>
+                <strong>{magnitude} × {duration} steps</strong>
+              </div>
+            </div>
           </div>
 
-          {lastInjected && (
-            <div className="p-3 bg-red-950/30 border border-red-500/40 rounded-lg text-xs font-mono">
-              <div className="flex items-center gap-1.5 text-red-300 font-semibold mb-1">
-                <AlertOctagon className="w-3.5 h-3.5" />
-                Active Attack Injected:
-              </div>
-              <p className="text-slate-400">ID: {lastInjected.attack_id}</p>
-              <p className="text-slate-400">Target: {lastInjected.target_node} | Type: {lastInjected.attack_type}</p>
-            </div>
-          )}
-        </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <button type="button" onClick={handleInject} className="btn btn-crimson" style={{ width: '100%' }}>
+              <Flame size={16} aria-hidden="true" />
+              <span>Inject Sabotage Into Stream</span>
+            </button>
 
+            {lastInjected && (
+              <div
+                className="font-mono"
+                style={{
+                  padding: '0.8rem 0.9rem',
+                  backgroundColor: 'var(--crimson-tint)',
+                  border: '1px solid var(--crimson)',
+                  borderRadius: 'var(--radius-xs)',
+                  fontSize: '0.74rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--crimson-deep)', fontWeight: 700, marginBottom: '0.25rem' }}>
+                  <AlertOctagon size={14} aria-hidden="true" />
+                  <span>Attack Injected</span>
+                </div>
+                <p style={{ color: 'var(--charcoal-900)' }}>
+                  {lastInjected.target_node} · {lastInjected.attack_type}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }

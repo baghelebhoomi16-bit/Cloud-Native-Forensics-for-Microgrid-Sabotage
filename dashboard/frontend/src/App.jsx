@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import Navbar from './components/Navbar';
+import HomePage from './pages/HomePage';
 import DashboardPage from './pages/DashboardPage';
 import ForensicsPage from './pages/ForensicsPage';
 import SimulationPage from './pages/SimulationPage';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState('home');
   const [userRole, setUserRole] = useState('operator');
   const [topology, setTopology] = useState(null);
   const [selectedNode, setSelectedNode] = useState('node_3');
@@ -15,13 +16,13 @@ export default function App() {
   const [selectedBundle, setSelectedBundle] = useState(null);
   const [isAutoSim, setIsAutoSim] = useState(false);
 
-  // 1. Fetch Topology & Alerts periodically
+  // 1. Fetch Topology, Alerts & Bundles periodically
   const fetchGridData = async () => {
     try {
       const [topRes, altRes, bunRes] = await Promise.all([
         fetch('/api/v1/dashboard/topology'),
         fetch('/api/v1/dashboard/alerts'),
-        fetch('/api/v1/dashboard/evidence/bundles')
+        fetch('/api/v1/dashboard/evidence/bundles'),
       ]);
 
       if (topRes.ok) setTopology(await topRes.json());
@@ -84,7 +85,7 @@ export default function App() {
       const res = await fetch(`/api/v1/dashboard/alerts/${alertId}/triage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action })
+        body: JSON.stringify({ action }),
       });
       if (res.ok) fetchGridData();
     } catch (err) {
@@ -146,7 +147,11 @@ export default function App() {
     const nextState = !isAutoSim;
     setIsAutoSim(nextState);
     const endpoint = nextState ? '/api/v1/simulation/start_auto' : '/api/v1/simulation/stop_auto';
-    await fetch(endpoint, { method: 'POST' });
+    try {
+      await fetch(endpoint, { method: 'POST' });
+    } catch (err) {
+      console.warn(err);
+    }
   };
 
   const handleInspectBundle = (bundleId) => {
@@ -154,8 +159,10 @@ export default function App() {
     setActiveTab('forensics');
   };
 
+  const activeAlertCount = alerts.filter((a) => a.status === 'ACTIVE').length;
+
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 p-4 md:p-6">
+    <div className="app-shell">
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -163,9 +170,24 @@ export default function App() {
         setUserRole={setUserRole}
         isAutoSim={isAutoSim}
         onToggleAutoSim={handleToggleAutoSim}
+        alertCount={activeAlertCount}
       />
 
-      <main className="max-w-7xl mx-auto">
+      <main className="page-container">
+        {activeTab === 'home' && (
+          <HomePage
+            topology={topology}
+            alerts={alerts}
+            bundles={bundles}
+            isAutoSim={isAutoSim}
+            onToggleAutoSim={handleToggleAutoSim}
+            onStepSim={handleStepSim}
+            onNavigate={setActiveTab}
+            userRole={userRole}
+            setUserRole={setUserRole}
+          />
+        )}
+
         {activeTab === 'dashboard' && (
           <DashboardPage
             topology={topology}
@@ -178,6 +200,10 @@ export default function App() {
             onIsolateNode={handleIsolateNode}
             onReconnectNode={handleReconnectNode}
             userRole={userRole}
+            bundles={bundles}
+            isAutoSim={isAutoSim}
+            onToggleAutoSim={handleToggleAutoSim}
+            onStepSim={handleStepSim}
           />
         )}
 

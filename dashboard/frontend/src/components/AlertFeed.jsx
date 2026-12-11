@@ -1,167 +1,356 @@
-import React from 'react';
-import { AlertTriangle, ShieldCheck, Check, Ban, Eye, HelpCircle, ExternalLink } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import {
+  AlertTriangle,
+  ShieldAlert,
+  XOctagon,
+  ShieldCheck,
+  Check,
+  Ban,
+  HelpCircle,
+  ExternalLink,
+  Search,
+  ChevronDown,
+} from 'lucide-react';
+
+function classifyAlertCategory(alert) {
+  if (alert.severity === 'ERROR') return 'ERROR';
+  if (alert.severity === 'CRITICAL' || alert.policy_recommendation === 'AUTO_ISOLATE') {
+    return 'ATTACK';
+  }
+  return 'WARNING';
+}
+
+function getPlainHeadline(alert, category) {
+  if (category === 'ATTACK') {
+    if (alert.policy_recommendation === 'AUTO_ISOLATE') {
+      return `Critical physical limit breached on ${alert.node_id} — feeder isolated automatically.`;
+    }
+    return `High-severity sabotage signature detected on ${alert.node_id}.`;
+  }
+  if (category === 'ERROR') {
+    return `Telemetry integrity or subsystem fault reported on ${alert.node_id}.`;
+  }
+  return `Anomalous telemetry drift flagged on ${alert.node_id} for operator review.`;
+}
+
+function getActionSummary(alert) {
+  if (alert.remediation) return alert.remediation;
+  if (alert.policy_recommendation === 'AUTO_ISOLATE') {
+    return 'Automated Action: Breaker tripped by Physics Rule Engine.';
+  }
+  if (alert.policy_recommendation === 'HUMAN_REVIEW') {
+    return 'Recommended Action: Review waveforms and acknowledge or isolate feeder.';
+  }
+  return 'Recommended Action: Monitor rolling telemetry window.';
+}
 
 export default function AlertFeed({ alerts, onTriageAlert, onInspectBundle, userRole }) {
-  if (!alerts || alerts.length === 0) {
-    return (
-      <div className="glass-panel p-5 text-center text-slate-500">
-        <ShieldCheck className="w-8 h-8 mx-auto mb-2 text-emerald-400/60" />
-        <p className="text-sm font-medium text-slate-300">No Active Forensics Alerts</p>
-        <p className="text-xs text-slate-500">All 14 microgrid nodes operating within physical tolerances</p>
-      </div>
-    );
-  }
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [showPolicyNote, setShowPolicyNote] = useState(false);
+  const [expandedIds, setExpandedIds] = useState({});
 
-  const getSeverityBadge = (sev) => {
-    if (sev === 'CRITICAL') return <span className="badge badge-critical">CRITICAL</span>;
-    if (sev === 'WARNING') return <span className="badge badge-warning">WARNING</span>;
-    return <span className="badge badge-cyan">INFO</span>;
+  const toggleExpanded = (id) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const getPolicyBadge = (policy) => {
-    if (policy === 'AUTO_ISOLATE') {
-      return (
-        <span className="badge bg-red-600/30 text-red-200 border border-red-500/50">
-          Breaker Tripped (Rule Primary)
-        </span>
-      );
-    }
-    if (policy === 'HUMAN_REVIEW') {
-      return (
-        <span className="badge bg-amber-500/20 text-amber-300 border border-amber-500/40">
-          SOC Review Required
-        </span>
-      );
-    }
-    return <span className="badge badge-cyan">Log Only</span>;
-  };
+  const filteredAlerts = useMemo(() => {
+    const list = (alerts || []).slice().reverse();
+    return list.filter((a) => {
+      const cat = classifyAlertCategory(a);
+      const matchesCat = categoryFilter === 'ALL' || cat === categoryFilter;
+      const q = searchTerm.trim().toLowerCase();
+      const matchesQ =
+        !q ||
+        a.node_id?.toLowerCase().includes(q) ||
+        a.policy_recommendation?.toLowerCase().includes(q) ||
+        (a.rule_violations || []).some((v) => v.toLowerCase().includes(q));
+      return matchesCat && matchesQ;
+    });
+  }, [alerts, categoryFilter, searchTerm]);
 
   return (
-    <div className="glass-panel p-5">
-      <div className="flex items-center justify-between mb-2 border-b border-slate-800 pb-3">
-        <div className="flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-amber-400" />
-          <h3 className="font-semibold text-sm text-slate-100">Live Incident & Sabotage Feed</h3>
-          <span className="badge badge-critical text-[10px] py-0.5">{alerts.length} Flagged</span>
+    <section className="editorial-card" style={{ padding: 'clamp(1.25rem, 2.5vw, 1.85rem)' }}>
+      <div className="section-header">
+        <div>
+          <span className="section-kicker">Attribution Engine</span>
+          <h2 className="font-display" style={{ fontSize: '1.35rem', display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+            <span>Incident &amp; Sabotage Feed</span>
+            <span className={`status-pill ${(alerts?.length || 0) > 0 ? 'status-attack' : 'status-nominal'} tabular-nums`}>
+              {alerts?.length || 0} Logged
+            </span>
+          </h2>
         </div>
-        <span className="text-[11px] text-slate-400">Attribution Engine & Policy Decisions</span>
+
+        <button
+          type="button"
+          onClick={() => setShowPolicyNote((prev) => !prev)}
+          className="btn btn-sm btn-charcoal"
+          aria-expanded={showPolicyNote}
+        >
+          <HelpCircle size={14} aria-hidden="true" />
+          <span>Policy Info</span>
+        </button>
       </div>
 
-      {/* Fallback Architecture Status Banner */}
-      <div className="mb-3 px-3 py-1.5 rounded-lg bg-indigo-950/40 border border-indigo-500/30 flex items-center justify-between text-[11px] text-indigo-200">
-        <span><strong className="text-indigo-400">Operating Policy:</strong> Rule-Engine Primary. Automated breaker trips are strictly physics-governed (ANSI/IEEE).</span>
-        <span className="text-[10px] text-indigo-300/80 font-mono">ML = Advisory</span>
-      </div>
+      {showPolicyNote && (
+        <div
+          style={{
+            marginBottom: '1.25rem',
+            padding: '0.95rem 1.1rem',
+            backgroundColor: 'var(--paper-base)',
+            borderLeft: '2px solid var(--forest)',
+            borderTop: '1px solid var(--rule-hairline)',
+            borderRight: '1px solid var(--rule-hairline)',
+            borderBottom: '1px solid var(--rule-hairline)',
+            borderRadius: 'var(--radius-xs)',
+            fontSize: '0.82rem',
+            lineHeight: 1.55,
+            color: 'var(--charcoal-700)',
+          }}
+        >
+          <strong style={{ color: 'var(--charcoal-950)' }}>Rule-Engine Primary Fallback:</strong>{' '}
+          Automated breaker trips are strictly physics-governed (ANSI C84.1 / IEEE 1547).
+          Isolation Forest risk scores serve as an empirical triage advisory and cannot trip breakers autonomously.
+        </div>
+      )}
 
-      <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
-        {alerts.slice().reverse().map((alert) => {
-          const isResolved = alert.status === 'RESOLVED' || alert.status === 'DISMISSED';
-
-          return (
-            <div
-              key={alert.alert_id}
-              className={`p-3.5 rounded-xl border transition-all ${
-                alert.policy_recommendation === 'AUTO_ISOLATE'
-                  ? 'border-red-500/40 bg-red-950/20'
-                  : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
-              }`}
+      {/* Quick Severity Filter Pills + Search */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: '1.35rem',
+        }}
+      >
+        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+          {[
+            { id: 'ALL', label: 'All', variant: 'btn-charcoal' },
+            { id: 'ATTACK', label: 'Attacks', variant: 'btn-crimson' },
+            { id: 'ERROR', label: 'Errors', variant: 'btn-crimson' },
+            { id: 'WARNING', label: 'Warnings', variant: 'btn-charcoal' },
+          ].map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => setCategoryFilter(pill.id)}
+              className={`btn btn-sm ${pill.variant} ${categoryFilter === pill.id ? 'is-active' : ''}`}
             >
-              {/* Header row */}
-              <div className="flex items-start justify-between gap-3 mb-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  {getSeverityBadge(alert.severity)}
-                  {getPolicyBadge(alert.policy_recommendation)}
-                  <span className="font-mono text-xs font-bold text-slate-200">{alert.node_id}</span>
-                  <span className="text-[11px] text-slate-500 font-mono">
+              {pill.label}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ position: 'relative', flex: '1 1 170px', maxWidth: '230px' }}>
+          <Search
+            size={13}
+            color="var(--charcoal-500)"
+            style={{ position: 'absolute', left: '0.7rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search node or rule..."
+            aria-label="Search alerts"
+            className="editorial-input"
+            style={{ paddingLeft: '2rem', minHeight: '36px', fontSize: '0.78rem' }}
+          />
+        </div>
+      </div>
+
+      {/* Feed List */}
+      {!alerts || alerts.length === 0 ? (
+        <div
+          style={{
+            padding: '3rem 1.25rem',
+            textAlign: 'center',
+            backgroundColor: 'var(--paper-base)',
+            border: '1px solid var(--rule-hairline)',
+            borderRadius: 'var(--radius-sm)',
+          }}
+        >
+          <ShieldCheck size={28} color="var(--forest)" style={{ margin: '0 auto 0.75rem' }} />
+          <p style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--charcoal-950)' }}>
+            No Active Forensic Incidents
+          </p>
+          <p style={{ fontSize: '0.82rem', color: 'var(--charcoal-500)', marginTop: '0.25rem' }}>
+            All 14 microgrid buses are operating within physical tolerances.
+          </p>
+        </div>
+      ) : filteredAlerts.length === 0 ? (
+        <p style={{ fontSize: '0.85rem', color: 'var(--charcoal-500)', textAlign: 'center', padding: '2rem' }}>
+          No incidents match the selected severity filter.
+        </p>
+      ) : (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1.1rem',
+            maxHeight: '560px',
+            overflowY: 'auto',
+            paddingRight: '0.25rem',
+          }}
+        >
+          {filteredAlerts.map((alert) => {
+            const category = classifyAlertCategory(alert);
+            const isResolved = alert.status === 'RESOLVED' || alert.status === 'DISMISSED' || alert.status === 'ACKNOWLEDGE';
+            const isExpanded = !!expandedIds[alert.alert_id];
+
+            const badgeClass =
+              category === 'ATTACK'
+                ? 'status-attack'
+                : category === 'ERROR'
+                ? 'status-error'
+                : 'status-warning';
+
+            const BadgeIcon =
+              category === 'ATTACK'
+                ? ShieldAlert
+                : category === 'ERROR'
+                ? XOctagon
+                : AlertTriangle;
+
+            return (
+              <article
+                key={alert.alert_id}
+                style={{
+                  padding: '1.25rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: `1px solid ${category === 'ATTACK' || category === 'ERROR' ? 'var(--crimson)' : 'var(--rule-strong)'}`,
+                  backgroundColor: category === 'ATTACK' ? 'var(--crimson-tint)' : 'var(--paper-base)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.85rem',
+                }}
+              >
+                {/* Top Meta Row: Category Badge + Target Node + Timestamp */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+                    <span className={`status-pill ${badgeClass}`}>
+                      <BadgeIcon size={11} aria-hidden="true" />
+                      {category}
+                    </span>
+                    <span className="font-mono" style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--charcoal-950)' }}>
+                      {alert.node_id} · Bus {alert.bus_id !== undefined ? alert.bus_id + 1 : '--'}
+                    </span>
+                  </div>
+
+                  <span className="font-mono tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--charcoal-500)' }}>
                     {new Date(alert.timestamp * 1000).toLocaleTimeString()}
                   </span>
                 </div>
 
-                {/* Empirical Anomaly Risk Score Badge with Documented Caveat Tooltip */}
-                <div className="relative group flex items-center gap-1.5 bg-slate-950/80 px-2.5 py-1 rounded-lg border border-slate-800">
-                  <span className="text-[10px] text-slate-400 uppercase tracking-wider">ML Advisory:</span>
-                  <span className={`font-mono text-xs font-bold ${alert.risk_score > 85 ? 'text-red-400' : alert.risk_score >= 40 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                    {alert.risk_score?.toFixed(1)} / 100
-                  </span>
-                  <HelpCircle className="w-3 h-3 text-slate-500 cursor-pointer" />
-                  
-                  {/* Tooltip */}
-                  <div className="absolute right-0 bottom-full mb-1.5 hidden group-hover:block w-72 p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-[10px] text-slate-300 shadow-xl z-50">
-                    <p className="font-semibold text-cyan-400 mb-0.5">Empirical Anomaly Risk Score (Advisory)</p>
-                    <p className="leading-tight text-slate-400 mb-1">
-                      Calculated from Isolation Forest tree partition depth. Heuristic metric; not a calibrated Bayesian posterior probability.
-                    </p>
-                    <p className="leading-tight text-amber-300/80 border-t border-slate-800 pt-1">
-                      Under Rule-Engine Primary Fallback, this score guides operator triage but CANNOT trip breakers autonomously.
-                    </p>
-                  </div>
+                {/* Plain-Language Breakdown */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <h3 className="font-display" style={{ fontSize: '1.05rem', color: 'var(--charcoal-950)', lineHeight: 1.3 }}>
+                    {getPlainHeadline(alert, category)}
+                  </h3>
+                  <p style={{ fontSize: '0.82rem', color: 'var(--charcoal-700)', lineHeight: 1.5 }}>
+                    {getActionSummary(alert)}
+                  </p>
                 </div>
-              </div>
 
-              {/* Physical Rule Violations */}
-              {alert.rule_violations && alert.rule_violations.length > 0 && (
-                <div className="mb-2.5 bg-slate-950/50 p-2 rounded-lg border border-slate-800/80">
-                  <span className="text-[10px] font-semibold text-slate-400 block mb-1">Triggered Physical Rules:</span>
-                  <ul className="text-xs space-y-0.5 text-amber-300/90 font-mono">
-                    {alert.rule_violations.map((v, i) => (
-                      <li key={i} className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                        {v}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Remediation Note if auto-isolated */}
-              {alert.remediation && (
-                <p className="text-xs text-red-300/90 mb-2 font-mono bg-red-500/10 px-2 py-1 rounded border border-red-500/20">
-                  {alert.remediation}
-                </p>
-              )}
-
-              {/* Action Toolbar */}
-              <div className="flex items-center justify-between pt-2 border-t border-slate-800/60 text-xs">
-                {/* Evidence Bundle Link */}
-                {alert.evidence_bundle_id ? (
+                {/* Collapsible Technical Details Toggle */}
+                <div>
                   <button
-                    onClick={() => onInspectBundle(alert.evidence_bundle_id)}
-                    className="flex items-center gap-1.5 text-cyan-400 hover:text-cyan-300 font-mono text-[11px]"
+                    type="button"
+                    onClick={() => toggleExpanded(alert.alert_id)}
+                    className="btn btn-sm btn-charcoal"
+                    aria-expanded={isExpanded}
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Merkle Bundle: {alert.evidence_bundle_id.slice(0, 18)}...
+                    <span>{isExpanded ? 'Hide Technical Details' : 'View Technical Details'}</span>
+                    <ChevronDown
+                      size={13}
+                      style={{
+                        transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                        transition: 'transform var(--transition-fast)',
+                      }}
+                    />
                   </button>
-                ) : (
-                  <span className="text-slate-500 text-[11px]">Sealing in progress...</span>
-                )}
 
-                {/* Triage buttons for operator */}
-                {!isResolved && userRole !== 'auditor' && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => onTriageAlert(alert.alert_id, 'ACKNOWLEDGE')}
-                      className="btn btn-ghost py-1 px-2.5 text-[11px]"
-                      title="Acknowledge incident"
-                    >
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      Ack
-                    </button>
-                    <button
-                      onClick={() => onTriageAlert(alert.alert_id, 'ISOLATE')}
-                      className="btn btn-danger py-1 px-2.5 text-[11px]"
-                      title="Confirm Sabotage & Isolate Feeder"
-                    >
-                      <Ban className="w-3 h-3" />
-                      Isolate
-                    </button>
-                  </div>
-                )}
-              </div>
+                  {isExpanded && (
+                    <div className="disclosure-content">
+                      <div className="font-mono tabular-nums" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', marginBottom: '0.6rem', color: 'var(--charcoal-700)' }}>
+                        <span>ML Advisory Score:</span>
+                        <strong style={{ color: alert.risk_score > 85 ? 'var(--crimson)' : 'var(--charcoal-950)' }}>
+                          {alert.risk_score?.toFixed(1)} / 100
+                        </strong>
+                      </div>
 
-            </div>
-          );
-        })}
-      </div>
-    </div>
+                      {alert.rule_violations && alert.rule_violations.length > 0 ? (
+                        <ul className="font-mono" style={{ listStyle: 'none', fontSize: '0.72rem', color: 'var(--charcoal-900)', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                          {alert.rule_violations.map((v, i) => (
+                            <li key={i}>• {v}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="font-mono" style={{ fontSize: '0.72rem', color: 'var(--charcoal-500)' }}>
+                          Flagged by multivariate Isolation Forest score.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Action Footer */}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.65rem',
+                    paddingTop: '0.75rem',
+                    borderTop: '1px solid var(--rule-hairline)',
+                  }}
+                >
+                  {alert.evidence_bundle_id ? (
+                    <button
+                      type="button"
+                      onClick={() => onInspectBundle(alert.evidence_bundle_id)}
+                      className="btn btn-sm btn-forest"
+                    >
+                      <ExternalLink size={12} aria-hidden="true" />
+                      <span>Inspect Evidence</span>
+                    </button>
+                  ) : (
+                    <span className="font-mono" style={{ fontSize: '0.72rem', color: 'var(--charcoal-500)' }}>
+                      Sealing bundle…
+                    </span>
+                  )}
+
+                  {!isResolved && userRole !== 'auditor' && (
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => onTriageAlert(alert.alert_id, 'ACKNOWLEDGE')}
+                        className="btn btn-sm btn-forest"
+                      >
+                        <Check size={12} aria-hidden="true" />
+                        <span>Ack</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onTriageAlert(alert.alert_id, 'ISOLATE')}
+                        className="btn btn-sm btn-crimson"
+                      >
+                        <Ban size={12} aria-hidden="true" />
+                        <span>Isolate</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }

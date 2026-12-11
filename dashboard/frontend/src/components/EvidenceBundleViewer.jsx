@@ -1,25 +1,60 @@
-import React, { useState } from 'react';
-import { ShieldCheck, Download, CheckCircle2, XCircle, Search, RefreshCw, AlertCircle } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import {
+  ShieldCheck,
+  Download,
+  CheckCircle2,
+  XCircle,
+  RefreshCw,
+  Search,
+  ChevronDown,
+} from 'lucide-react';
 
-export default function EvidenceBundleViewer({ bundles, onSelectBundle, selectedBundleId, onRefresh }) {
+function extractNodeLabel(bundleId) {
+  if (!bundleId) return 'Unknown Bus';
+  const match = bundleId.match(/node_\d+/i);
+  return match ? match[0] : 'Microgrid';
+}
+
+export default function EvidenceBundleViewer({
+  bundles,
+  onSelectBundle,
+  selectedBundleId,
+  onRefresh,
+}) {
   const [verificationResult, setVerificationResult] = useState(null);
+  const [verifiedBundleId, setVerifiedBundleId] = useState(null);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showCryptoDetails, setShowCryptoDetails] = useState(false);
+
+  const filteredBundles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (bundles || []).filter((b) => {
+      if (!q) return true;
+      return (
+        b.bundle_id?.toLowerCase().includes(q) ||
+        b.merkle_root?.toLowerCase().includes(q)
+      );
+    });
+  }, [bundles, searchQuery]);
 
   const handleVerify = async (bundleId) => {
     setIsVerifying(true);
     setVerificationResult(null);
+    setVerifiedBundleId(bundleId);
+    setShowCryptoDetails(false);
     try {
       const res = await fetch('/api/v1/dashboard/evidence/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bundle_id: bundleId })
+        body: JSON.stringify({ bundle_id: bundleId }),
       });
       const data = await res.json();
       setVerificationResult(data);
     } catch (err) {
       setVerificationResult({
         is_valid: false,
-        details: [`Network/verification error: ${err.message}`]
+        details: [`Network/verification error: ${err.message}`],
       });
     } finally {
       setIsVerifying(false);
@@ -43,69 +78,143 @@ export default function EvidenceBundleViewer({ bundles, onSelectBundle, selected
   };
 
   return (
-    <div className="glass-panel p-5">
-      <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
+    <section className="editorial-card" style={{ padding: 'clamp(1.25rem, 2.5vw, 1.85rem)' }}>
+      <div className="section-header">
         <div>
-          <h3 className="font-semibold text-sm text-slate-100 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-cyan-400" />
-            WORM Evidence Vault & Independent Verifier
-          </h3>
-          <p className="text-xs text-slate-400">Cryptographically immutable evidence bundles for legal & regulatory scrutiny</p>
+          <span className="section-kicker">WORM Vault Catalog</span>
+          <h2 className="font-display" style={{ fontSize: '1.35rem' }}>
+            Sealed Evidence Bundles
+          </h2>
         </div>
-        <button onClick={onRefresh} className="btn btn-ghost py-1 px-2.5 text-xs">
-          <RefreshCw className="w-3.5 h-3.5" />
-          Refresh
+
+        <button type="button" onClick={onRefresh} className="btn btn-sm btn-charcoal">
+          <RefreshCw size={14} aria-hidden="true" />
+          <span>Refresh</span>
         </button>
       </div>
 
+      {/* Search */}
+      <div style={{ position: 'relative', marginBottom: '1.25rem' }}>
+        <Search
+          size={14}
+          color="var(--charcoal-500)"
+          style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search bundle ID or node..."
+          aria-label="Search evidence bundles"
+          className="editorial-input"
+          style={{ paddingLeft: '2.2rem', minHeight: '38px' }}
+        />
+      </div>
+
       {/* Bundle Catalog List */}
-      <div className="space-y-3 mb-5 max-h-64 overflow-y-auto pr-1">
-        {(!bundles || bundles.length === 0) ? (
-          <p className="text-xs text-slate-500 italic p-3 text-center">No sealed evidence bundles in vault.</p>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.9rem',
+          maxHeight: '380px',
+          overflowY: 'auto',
+          marginBottom: '1.5rem',
+          paddingRight: '0.25rem',
+        }}
+      >
+        {filteredBundles.length === 0 ? (
+          <div
+            style={{
+              padding: '2.25rem 1rem',
+              textAlign: 'center',
+              backgroundColor: 'var(--paper-base)',
+              border: '1px solid var(--rule-hairline)',
+              borderRadius: 'var(--radius-sm)',
+              color: 'var(--charcoal-500)',
+              fontSize: '0.875rem',
+            }}
+          >
+            {bundles?.length === 0
+              ? 'No sealed evidence bundles in vault yet.'
+              : 'No bundles match your search.'}
+          </div>
         ) : (
-          bundles.map((bundle) => {
+          filteredBundles.map((bundle) => {
             const isSelected = selectedBundleId === bundle.bundle_id;
+            const isVerifiedThis = verifiedBundleId === bundle.bundle_id && verificationResult;
+            const nodeLabel = extractNodeLabel(bundle.bundle_id);
 
             return (
               <div
                 key={bundle.bundle_id}
                 onClick={() => onSelectBundle(bundle.bundle_id)}
-                className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
-                  isSelected
-                    ? 'border-cyan-400 bg-cyan-950/20'
-                    : 'border-slate-800 bg-slate-900/40 hover:border-slate-700'
-                }`}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectBundle(bundle.bundle_id);
+                  }
+                }}
+                style={{
+                  padding: '1.15rem 1.25rem',
+                  borderRadius: 'var(--radius-sm)',
+                  border: `1px solid ${isSelected ? 'var(--forest)' : 'var(--rule-hairline)'}`,
+                  backgroundColor: isSelected ? 'var(--forest-tint)' : 'var(--paper-base)',
+                  cursor: 'pointer',
+                  transition: 'border-color var(--transition-fast)',
+                }}
               >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-mono text-xs font-bold text-slate-200">{bundle.bundle_id}</span>
-                  <span className="text-[11px] text-slate-400 font-mono">
+                {/* Primary Row: Node + Status Badge + Timestamp */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.55rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <span className="font-display" style={{ fontSize: '1.05rem', color: 'var(--charcoal-950)' }}>
+                      {nodeLabel}
+                    </span>
+                    {isVerifiedThis ? (
+                      <span className={`status-pill ${verificationResult.is_valid ? 'status-nominal' : 'status-critical'}`}>
+                        {verificationResult.is_valid ? 'Chain Intact' : 'Tampered'}
+                      </span>
+                    ) : (
+                      <span className="status-pill status-charcoal">Sealed</span>
+                    )}
+                  </div>
+
+                  <span className="font-mono tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--charcoal-500)' }}>
                     {new Date(bundle.created_at * 1000).toLocaleString()}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between text-xs mb-3">
-                  <span className="text-slate-400 font-mono">Leaves: <span className="text-slate-200">{bundle.leaf_count}</span></span>
-                  <span className="text-slate-400 font-mono truncate max-w-[280px]">
-                    Root: <span className="text-cyan-300">{bundle.merkle_root?.slice(0, 16)}...</span>
+                {/* Secondary Metadata Line */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.78rem', color: 'var(--charcoal-700)', marginBottom: '0.85rem' }}>
+                  <span className="font-mono" style={{ color: 'var(--charcoal-500)', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {bundle.bundle_id}
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    <strong>{bundle.leaf_count}</strong> frames sealed
                   </span>
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }} onClick={(e) => e.stopPropagation()}>
                   <button
+                    type="button"
                     onClick={() => handleVerify(bundle.bundle_id)}
                     disabled={isVerifying}
-                    className="btn btn-primary py-1 px-3 text-xs"
+                    className="btn btn-sm btn-forest"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Verify Integrity
+                    <ShieldCheck size={13} aria-hidden="true" />
+                    <span>{isVerifying && verifiedBundleId === bundle.bundle_id ? 'Verifying…' : 'Verify Integrity'}</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleDownload(bundle.bundle_id)}
-                    className="btn btn-ghost py-1 px-3 text-xs"
+                    className="btn btn-sm btn-charcoal"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    Download Bundle
+                    <Download size={13} aria-hidden="true" />
+                    <span>Download JSON</span>
                   </button>
                 </div>
               </div>
@@ -114,59 +223,90 @@ export default function EvidenceBundleViewer({ bundles, onSelectBundle, selected
         )}
       </div>
 
-      {/* Verification Results Panel */}
+      {/* Verification Summary Card with Collapsible Technical Breakdown */}
       {verificationResult && (
-        <div className={`p-4 rounded-xl border ${verificationResult.is_valid ? 'bg-emerald-950/20 border-emerald-500/40' : 'bg-red-950/20 border-red-500/50'}`}>
-          <div className="flex items-center justify-between mb-3 border-b border-slate-800 pb-2">
-            <span className="font-semibold text-sm flex items-center gap-2">
+        <div
+          style={{
+            padding: '1.25rem',
+            borderRadius: 'var(--radius-sm)',
+            border: `1px solid ${verificationResult.is_valid ? 'var(--forest)' : 'var(--crimson)'}`,
+            backgroundColor: verificationResult.is_valid ? 'var(--forest-tint)' : 'var(--crimson-tint)',
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
               {verificationResult.is_valid ? (
-                <>
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                  <span className="text-emerald-300">Cryptographic Verification Passed</span>
-                </>
+                <CheckCircle2 size={20} color="var(--forest-deep)" />
               ) : (
-                <>
-                  <XCircle className="w-5 h-5 text-red-400" />
-                  <span className="text-red-300">Tamper Detected / Verification Failed</span>
-                </>
+                <XCircle size={20} color="var(--crimson-deep)" />
               )}
-            </span>
-            <span className="text-xs font-mono text-slate-400">{verificationResult.leaf_count} records checked</span>
+              <div>
+                <p style={{ fontWeight: 700, fontSize: '0.925rem', color: verificationResult.is_valid ? 'var(--forest-deep)' : 'var(--crimson-deep)' }}>
+                  {verificationResult.is_valid ? 'Cryptographic Integrity Verified' : 'Tamper Detected / Verification Failed'}
+                </p>
+                <p className="font-mono tabular-nums" style={{ fontSize: '0.74rem', color: 'var(--charcoal-700)' }}>
+                  {verificationResult.leaf_count} telemetry records audited
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowCryptoDetails((prev) => !prev)}
+              className={`btn btn-sm ${verificationResult.is_valid ? 'btn-forest' : 'btn-crimson'}`}
+              aria-expanded={showCryptoDetails}
+            >
+              <span>{showCryptoDetails ? 'Hide Proof Details' : 'View Proof Details'}</span>
+              <ChevronDown
+                size={14}
+                style={{
+                  transform: showCryptoDetails ? 'rotate(180deg)' : 'rotate(0deg)',
+                  transition: 'transform var(--transition-fast)',
+                }}
+              />
+            </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 text-xs font-mono mb-3">
-            <div className="flex justify-between p-2 rounded bg-slate-900/60 border border-slate-800">
-              <span className="text-slate-400">Header Seal:</span>
-              <span className={verificationResult.seal_valid ? 'text-emerald-400' : 'text-red-400'}>
-                {verificationResult.seal_valid ? 'VALID' : 'TAMPERED'}
-              </span>
-            </div>
-            <div className="flex justify-between p-2 rounded bg-slate-900/60 border border-slate-800">
-              <span className="text-slate-400">Record Bit-Level:</span>
-              <span className={verificationResult.records_intact ? 'text-emerald-400' : 'text-red-400'}>
-                {verificationResult.records_intact ? 'INTACT' : 'TAMPERED'}
-              </span>
-            </div>
-            <div className="flex justify-between p-2 rounded bg-slate-900/60 border border-slate-800">
-              <span className="text-slate-400">Merkle Root:</span>
-              <span className={verificationResult.root_matches ? 'text-emerald-400' : 'text-red-400'}>
-                {verificationResult.root_matches ? 'MATCH' : 'MISMATCH'}
-              </span>
-            </div>
-            <div className="flex justify-between p-2 rounded bg-slate-900/60 border border-slate-800">
-              <span className="text-slate-400">Inclusion Proofs:</span>
-              <span className={verificationResult.proofs_valid ? 'text-emerald-400' : 'text-red-400'}>
-                {verificationResult.proofs_valid ? 'VALID' : 'FAILED'}
-              </span>
-            </div>
-          </div>
+          {showCryptoDetails && (
+            <div className="disclosure-box">
+              <div className="font-mono" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.6rem', fontSize: '0.74rem', marginBottom: '0.85rem' }}>
+                {[
+                  { label: 'Header Seal', ok: verificationResult.seal_valid, yes: 'VALID', no: 'TAMPERED' },
+                  { label: 'Record Bit-Level', ok: verificationResult.records_intact, yes: 'INTACT', no: 'TAMPERED' },
+                  { label: 'Merkle Root', ok: verificationResult.root_matches, yes: 'MATCH', no: 'MISMATCH' },
+                  { label: 'Inclusion Proofs', ok: verificationResult.proofs_valid, yes: 'VALID', no: 'FAILED' },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      padding: '0.55rem 0.75rem',
+                      backgroundColor: 'var(--paper-card)',
+                      border: '1px solid var(--rule-hairline)',
+                      borderRadius: 'var(--radius-xs)',
+                    }}
+                  >
+                    <span style={{ color: 'var(--charcoal-500)' }}>{item.label}:</span>
+                    <strong style={{ color: item.ok ? 'var(--forest)' : 'var(--crimson)' }}>
+                      {item.ok ? item.yes : item.no}
+                    </strong>
+                  </div>
+                ))}
+              </div>
 
-          <div className="p-2 bg-slate-950/60 rounded text-[11px] font-mono text-slate-300">
-            <span className="text-slate-500 block mb-0.5">Recomputed Merkle Root:</span>
-            <span className="break-all text-cyan-300">{verificationResult.recomputed_root}</span>
-          </div>
+              {verificationResult.recomputed_root && (
+                <div className="font-mono" style={{ padding: '0.75rem', backgroundColor: 'var(--paper-card)', border: '1px solid var(--rule-hairline)', borderRadius: 'var(--radius-xs)', fontSize: '0.72rem' }}>
+                  <span style={{ color: 'var(--charcoal-500)', display: 'block', marginBottom: '0.2rem' }}>Recomputed SHA-256 Root:</span>
+                  <span style={{ wordBreak: 'break-all', color: 'var(--charcoal-950)', fontWeight: 600 }}>
+                    {verificationResult.recomputed_root}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
-    </div>
+    </section>
   );
 }

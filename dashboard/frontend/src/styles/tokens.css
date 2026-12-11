@@ -1,0 +1,55 @@
+/* ==========================================================================
+   AEGISGRID Editorial Design Tokens
+   Palette: Charcoal Black (#121413 / #1A1D1B) | Crimson Red (#B91C1C / #991B1B)
+            Forest Green (#166534 / #14532D) | Warm Editorial Paper (#F6F5F1)
+   ========================================================================== */
+
+:root {
+  /* Typography */
+  --font-display: 'Recoleta', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Berthold Akzidenz Grotesk', 'Akzidenz-Grotesk BQ', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Core Charcoal & Paper Surfaces */
+  --charcoal-950: #121413;
+  --charcoal-900: #1A1D1B;
+  --charcoal-800: #262B28;
+  --charcoal-700: #3A403C;
+  --charcoal-500: #5B635E;
+  --charcoal-400: #767E79;
+
+  --paper-base: #F6F5F1;
+  --paper-card: #FFFFFF;
+  --paper-muted: #ECEAE3;
+  --paper-hover: #F1EFE9;
+  --rule-hairline: #DCD9D0;
+  --rule-strong: #C5C1B6;
+
+  /* Crimson Red Accent (Primary High-Attention / Alerts / Key CTAs) */
+  --crimson: #B91C1C;
+  --crimson-deep: #991B1B;
+  --crimson-tint: rgba(185, 28, 28, 0.08);
+  --crimson-tint-hover: rgba(185, 28, 28, 0.14);
+  --crimson-on-dark: #F87171;
+
+  /* Forest Green Accent (Positive / Verified / Nominal / Secondary Actions) */
+  --forest: #166534;
+  --forest-deep: #14532D;
+  --forest-tint: rgba(22, 101, 52, 0.08);
+  --forest-tint-hover: rgba(22, 101, 52, 0.14);
+  --forest-on-dark: #4ADE80;
+
+  /* Radii & Shadows */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --shadow-card: 0 1px 2px rgba(18, 20, 19, 0.05), 0 4px 12px rgba(18, 20, 19, 0.03);
+  --shadow-elevated: 0 8px 24px rgba(18, 20, 19, 0.08);
+
+  /* Motion */
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-fast: 160ms var(--ease-editorial);
+  --transition-med: 260ms var(--ease-editorial);
+}
